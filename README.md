@@ -17,5 +17,6 @@ flowchart TD
 ```
 
 
+<img width="3000" height="2140" alt="csv_er_diyagrami" src="https://github.com/user-attachments/assets/cd63d46c-aae5-4983-9e64-80d0b7e221cf" />
 
 
