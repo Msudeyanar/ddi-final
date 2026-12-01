@@ -32,6 +32,18 @@ INTERIM_DIR = BASE_DIR / "data" / "interim"
 # DDInter indirme dosyası bulunmayan eksik ATC sınıfları (Kayıp analizi kuralı: C, G, J, M, N, S)
 EKSIK_ATC_GRUPLARI = frozenset({"C", "G", "J", "M", "N", "S"})
 
+# Tekil etken madde yerine WHO/TİTCK jenerik grup açıklaması taşıyan metin anahtarları
+JENERIK_GRUP_ANAHTARLARI = (
+    "combinations",
+    "combination",
+    "other ",
+    "various",
+    "excl.",
+    "preparations",
+    "kombine",
+    "diger ",
+)
+
 
 def katla(text: Any) -> str:
     """
@@ -45,6 +57,28 @@ def katla(text: Any) -> str:
     # Türkçe İ/ı katlama
     t = t.replace("İ", "i").replace("I", "i").replace("ı", "i").lower()
     return re.sub(r"\s+", " ", t).strip()
+
+
+def ddinter_num(ddinter_id: str) -> int:
+    """
+    Adım 5 Kuralı: DDInterID'nin sayısal kısmını ayıklar (metin sıralaması kullanılmaz).
+    'DDInter1263' -> 1263
+    """
+    if not isinstance(ddinter_id, str):
+        return 0
+    m = re.search(r"(\d+)$", ddinter_id.strip())
+    return int(m.group(1)) if m else 0
+
+
+def cift_anahtari(id_1: str, id_2: str) -> tuple[str, str]:
+    """
+    İki DDInter kimliğini sayısal ID sırasına göre (küçük, büyük) olarak normalize eder.
+    """
+    a = str(id_1).strip()
+    b = str(id_2).strip()
+    if (ddinter_num(a), a) <= (ddinter_num(b), b):
+        return (a, b)
+    return (b, a)
 
 
 class EtkilesimMotoru:
@@ -78,10 +112,13 @@ class EtkilesimMotoru:
                 f"Gerekli ara veri dosyaları bulunamadı! {self.interim_dir} dizinini kontrol edin."
             )
 
-        self.df_urun = pd.read_csv(urun_path, low_memory=False)
-        self.df_urun_etken = pd.read_csv(ue_path, low_memory=False)
+        self.df_urun = pd.read_csv(urun_path, dtype={"barkod": str}, low_memory=False)
+        self.df_urun_etken = pd.read_csv(ue_path, dtype={"barkod": str}, low_memory=False)
         self.df_etken_madde = pd.read_csv(em_path, low_memory=False)
         self.df_etkilesim = pd.read_csv(etk_path, low_memory=False)
+
+        self.df_urun["barkod"] = self.df_urun["barkod"].str.strip().replace("", pd.NA)
+        self.df_urun_etken["barkod"] = self.df_urun_etken["barkod"].str.strip().replace("", pd.NA)
 
         # Hızlı arama için katlanmış ürün adlarını hazırla
         self.df_urun["urun_adi_katlanmis"] = self.df_urun["urun_adi"].apply(katla)
@@ -95,30 +132,34 @@ class EtkilesimMotoru:
         self._etken_meta_map = {}
         for _, row in self.df_etken_madde.iterrows():
             b_tr = str(row["bilesen_tr"]).strip()
+            raw_dd_id = row.get("ddinter_id")
+            dd_id = str(raw_dd_id).strip() if pd.notna(raw_dd_id) and str(raw_dd_id).strip() else None
             self._etken_meta_map[b_tr] = {
                 "bilesen_tr": b_tr,
                 "ad_en": row.get("ad_en") if pd.notna(row.get("ad_en")) else None,
                 "atc": row.get("atc") if pd.notna(row.get("atc")) else None,
                 "atc_ana": row.get("atc_ana") if pd.notna(row.get("atc_ana")) else None,
-                "ddinter_id": row.get("ddinter_id") if pd.notna(row.get("ddinter_id")) else None,
+                "ddinter_id": dd_id,
                 "yol": row.get("yol") if pd.notna(row.get("yol")) else "eslesmedi",
             }
 
         yol_d_tam_ad = BASE_DIR / "config" / "yol_d_bilesen_esleme.csv"
         if yol_d_tam_ad.exists():
             kurallar = pd.read_csv(yol_d_tam_ad, dtype=str, keep_default_na=False)
+            kurallar["bilesen_tr"] = kurallar["bilesen_tr"].str.strip()
             if kurallar["bilesen_tr"].duplicated().any():
                 raise ValueError("Yol D bileşen tablosunda yinelenen ad var.")
             for kural in kurallar.itertuples(index=False):
                 meta = self._etken_meta_map.get(kural.bilesen_tr)
-                if meta is not None and not meta["ddinter_id"]:
-                    meta.update(ad_en=kural.ad_en, ddinter_id=kural.ddinter_id, yol="D")
+                dd_id = kural.ddinter_id.strip()
+                if meta is not None and not meta["ddinter_id"] and dd_id:
+                    meta.update(ad_en=kural.ad_en.strip(), ddinter_id=dd_id, yol="D")
 
-        # Etkileşim çiftleri hızlı sorgu sözlüğü: (min_id, max_id) -> row dict
+        # Etkileşim çiftleri hızlı sorgu sözlüğü: sayısal ID sırasına göre (min_id, max_id) -> row dict
         for _, row in self.df_etkilesim.iterrows():
             id_a = str(row["id_1"]).strip()
             id_b = str(row["id_2"]).strip()
-            cift_key = (min(id_a, id_b), max(id_a, id_b))
+            cift_key = cift_anahtari(id_a, id_b)
             self._etkilesim_dict[cift_key] = {
                 "id_1": id_a,
                 "id_2": id_b,
@@ -134,17 +175,43 @@ class EtkilesimMotoru:
             return {}
 
         kararlar = pd.read_csv(path, dtype=str, keep_default_na=False)
+        kararlar["barkod"] = kararlar["barkod"].str.strip()
+        kararlar["durum"] = kararlar["durum"].str.strip()
+
+        urun_ham_etkenler = {
+            urun.barkod: katla(urun.etkin_madde_ham)
+            for urun in self.df_urun.itertuples(index=False)
+            if pd.notna(urun.barkod) and urun.barkod and pd.notna(urun.etkin_madde_ham)
+        }
+
+        def _eslesen_ambalaj_barkodlari(kaynak_barkod: str, urun_adi_yol: str) -> list[str]:
+            """
+            Yalnızca tam kelime sınırı (^k\\b) ile başlayan ve kaynak barkodla birebir aynı
+            etkin_madde_ham metnine sahip ambalaj boyutu varyantlarını döndürür.
+            """
+            k = katla(urun_adi_yol)
+            kaynak_ham = urun_ham_etkenler.get(kaynak_barkod, "")
+            if not k or not kaynak_ham:
+                return []
+            eslesen = self.df_urun[
+                self.df_urun["urun_adi_katlanmis"].str.contains(
+                    rf"^{re.escape(k)}\b", regex=True, na=False
+                )
+            ]
+            return [
+                b
+                for b in eslesen["barkod"].dropna()
+                if b and urun_ham_etkenler.get(b, "") == kaynak_ham
+            ]
 
         # 1. Belge bekleyen ürünleri tespit et (Yol D: urun_belgesi_bekliyor)
         bekleyen = kararlar[kararlar["durum"] == "urun_belgesi_bekliyor"].copy()
         for satir in bekleyen.itertuples(index=False):
             if satir.barkod:
-                self._belge_bekleyen_barkodlar.add(str(satir.barkod).strip())
+                self._belge_bekleyen_barkodlar.add(satir.barkod)
             if satir.urun:
-                k = katla(satir.urun)
-                eslesen = self.df_urun[self.df_urun["urun_adi_katlanmis"].str.startswith(k)]
-                for b in eslesen["barkod"].dropna():
-                    self._belge_bekleyen_barkodlar.add(str(int(b)))
+                for b in _eslesen_ambalaj_barkodlari(satir.barkod, satir.urun):
+                    self._belge_bekleyen_barkodlar.add(b)
 
         # 2. Aktif Yol D kararlarını yükle
         aktif = kararlar[kararlar["durum"] != "urun_belgesi_bekliyor"].copy()
@@ -153,39 +220,38 @@ class EtkilesimMotoru:
             raise ValueError("Yol D dosyasında tekrarlanan barkod ve sıra var.")
 
         urun_atcleri = {
-            str(int(urun.barkod)): str(urun.atc_final)[:1]
+            urun.barkod: str(urun.atc_final).strip()[:1]
             for urun in self.df_urun.itertuples(index=False)
-            if pd.notna(urun.barkod) and pd.notna(urun.atc_final)
+            if pd.notna(urun.barkod) and urun.barkod and pd.notna(urun.atc_final)
         }
         bilesenler = {}
         for barkod, grup in aktif.sort_values("sira").groupby("barkod"):
             urun_adi_yol = grup["urun"].iloc[0] if "urun" in grup.columns else ""
-            comp_list = [
-                {
-                    "bilesen_tr": satir.bilesen,
-                    "ad_en": None,
-                    "atc": None,
-                    "atc_ana": urun_atcleri.get(barkod),
-                    "ddinter_id": satir.ddinter_id or None,
-                    "yol": ("C" if satir.durum == "mevcut_yol_c" else "D")
-                        if satir.ddinter_id else "eslesmedi",
-                }
-                for satir in grup.itertuples(index=False)
-            ]
+            comp_list = []
+            for satir in grup.itertuples(index=False):
+                dd_id = satir.ddinter_id.strip() or None
+                comp_list.append(
+                    {
+                        "bilesen_tr": satir.bilesen.strip(),
+                        "ad_en": None,
+                        "atc": None,
+                        "atc_ana": urun_atcleri.get(barkod),
+                        "ddinter_id": dd_id,
+                        "yol": ("C" if satir.durum == "mevcut_yol_c" else "D")
+                        if dd_id
+                        else "eslesmedi",
+                    }
+                )
             bilesenler[barkod] = comp_list
 
-            # Ambalaj boyutu varyantlarına da yay (örn. BENORAL 30 ve 50 tablet, POLIVIT C 30, 500, 1000 tablet)
+            # Ambalaj boyutu varyantlarına da yay (örn. BENORAL 30/50 tablet, POLIVIT C 30/500/1000 tablet)
             if urun_adi_yol:
-                k = katla(urun_adi_yol)
-                eslesen = self.df_urun[self.df_urun["urun_adi_katlanmis"].str.startswith(k)]
-                for _, r in eslesen.iterrows():
-                    if pd.notna(r["barkod"]):
-                        var_barkod = str(int(r["barkod"]))
-                        if var_barkod not in bilesenler:
-                            bilesenler[var_barkod] = [
-                                dict(c, atc_ana=urun_atcleri.get(var_barkod, c["atc_ana"]))
-                                for c in comp_list
-                            ]
+                for var_barkod in _eslesen_ambalaj_barkodlari(barkod, urun_adi_yol):
+                    if var_barkod not in bilesenler:
+                        bilesenler[var_barkod] = [
+                            dict(c, atc_ana=urun_atcleri.get(var_barkod, c["atc_ana"]))
+                            for c in comp_list
+                        ]
 
         return bilesenler
 
@@ -209,6 +275,7 @@ class EtkilesimMotoru:
                 "urun_adi": None,
                 "barkod": None,
                 "aday_sayisi": 0,
+                "kapsam_disi": False,
                 "bilesenler": [],
             }
 
@@ -217,9 +284,9 @@ class EtkilesimMotoru:
             rf"\b{re.escape(katli_sorgu)}\b", regex=True, na=False
         )
         if not mask.any():
-            # 2. Alt dize araması
+            # 2. Alt dize araması (regex=False olduğundan re.escape uygulanmaz)
             mask = self.df_urun["urun_adi_katlanmis"].str.contains(
-                re.escape(katli_sorgu), regex=False, na=False
+                katli_sorgu, regex=False, na=False
             )
 
         if not mask.any():
@@ -229,6 +296,7 @@ class EtkilesimMotoru:
                 "urun_adi": None,
                 "barkod": None,
                 "aday_sayisi": 0,
+                "kapsam_disi": False,
                 "bilesenler": [],
             }
 
@@ -241,7 +309,7 @@ class EtkilesimMotoru:
         )
         adaylar["_starts_with"] = adaylar["urun_adi_katlanmis"].str.startswith(katli_sorgu)
         adaylar["_is_tablet_kapsul"] = adaylar["urun_adi_katlanmis"].str.contains(
-            r"\b(?:tablet|kapsul|film kapli)\b", regex=True, na=False
+            r"\b(?:tablet|kaps[uü]l|film kapli)\b", regex=True, na=False
         )
 
         sirali = adaylar.sort_values(
@@ -249,11 +317,14 @@ class EtkilesimMotoru:
             ascending=[False, False, False, True],
         )
         temsilci = sirali.iloc[0]
-        barkod = temsilci["barkod"]
+        raw_barkod = temsilci["barkod"]
+        barkod = raw_barkod if pd.notna(raw_barkod) and raw_barkod else None
         urun_adi_gosterim = temsilci["urun_adi"]
+        kapsam_disi_val = temsilci.get("kapsam_disi", 0)
+        kapsam_disi = bool(pd.notna(kapsam_disi_val) and int(kapsam_disi_val) == 1)
 
-        bilesen_adlari = self._barkod_bilesen_map.get(barkod, [])
-        barkod_anahtari = str(int(barkod)) if pd.notna(barkod) else ""
+        bilesen_adlari = self._barkod_bilesen_map.get(barkod, []) if barkod else []
+        barkod_anahtari = barkod or ""
 
         # Yol D Belge Doğrulaması Bekleyen Ürün Kontrolü (Hatalı otomatik ayrıştırma yerine)
         if barkod_anahtari in self._belge_bekleyen_barkodlar:
@@ -293,6 +364,7 @@ class EtkilesimMotoru:
             "urun_adi": urun_adi_gosterim,
             "barkod": barkod,
             "aday_sayisi": aday_sayisi,
+            "kapsam_disi": kapsam_disi,
             "bilesenler": bilesen_detaylari,
         }
 
@@ -326,6 +398,40 @@ class EtkilesimMotoru:
                     "siddet": "-",
                     "kaynak_dosyalar": "-",
                     "aciklama": f"Şu ilaç(lar) TİTCK ruhsatlı listesinde bulunamadı: {', '.join(bulunamayan)}.",
+                }
+            )
+            return sonuclar
+
+        # Kural 4 (Veri Birleştirme Planı s. 2): kapsam_disi=1 ürünler etkileşim analizine girmez
+        kapsam_disi_urunler = []
+        if urun_info_1.get("kapsam_disi"):
+            kapsam_disi_urunler.append(urun_info_1["urun_adi"])
+        if urun_info_2.get("kapsam_disi"):
+            kapsam_disi_urunler.append(urun_info_2["urun_adi"])
+
+        if kapsam_disi_urunler:
+            def _format_kapsam_etken(info: dict[str, Any]) -> str:
+                if info.get("kapsam_disi"):
+                    return "Kapsam Dışı"
+                adlar = [c.get("ad_en") or c["bilesen_tr"] for c in info.get("bilesenler", [])]
+                return ", ".join(adlar) if adlar else "-"
+
+            sonuclar.append(
+                {
+                    "urun_1": urun_info_1["urun_adi"],
+                    "urun_2": urun_info_2["urun_adi"],
+                    "etken_1": _format_kapsam_etken(urun_info_1),
+                    "etken_2": _format_kapsam_etken(urun_info_2),
+                    "atc_gruplari": "-",
+                    "ddinter_id_1": "-",
+                    "ddinter_id_2": "-",
+                    "durum": "Kapsam Dışı Ürün",
+                    "siddet": "-",
+                    "kaynak_dosyalar": "-",
+                    "aciklama": (
+                        "Kural 4 gereği kapsam dışı (kapsam_disi=1: V06/V07 veya 5+ bileşenli B05) "
+                        f"işaretlenen ürün(ler) etkileşim analizine dahil edilmez: {', '.join(kapsam_disi_urunler)}."
+                    ),
                 }
             )
             return sonuclar
@@ -384,8 +490,10 @@ class EtkilesimMotoru:
 
         for c1 in bilesenler_1:
             for c2 in bilesenler_2:
-                id_1 = c1.get("ddinter_id")
-                id_2 = c2.get("ddinter_id")
+                raw_id_1 = c1.get("ddinter_id")
+                raw_id_2 = c2.get("ddinter_id")
+                id_1 = str(raw_id_1).strip() if raw_id_1 is not None and pd.notna(raw_id_1) and str(raw_id_1).strip() else None
+                id_2 = str(raw_id_2).strip() if raw_id_2 is not None and pd.notna(raw_id_2) and str(raw_id_2).strip() else None
                 atc_1 = c1.get("atc_ana") or "-"
                 atc_2 = c2.get("atc_ana") or "-"
 
@@ -403,12 +511,67 @@ class EtkilesimMotoru:
                 else:
                     etken_str_2 = ad_tr_2 if not ad_en_2 else ad_en_2
 
+                ad_en_1_norm = (
+                    str(ad_en_1).strip().lower()
+                    if ad_en_1 is not None and pd.notna(ad_en_1) and str(ad_en_1).strip()
+                    else ""
+                )
+                ad_en_2_norm = (
+                    str(ad_en_2).strip().lower()
+                    if ad_en_2 is not None and pd.notna(ad_en_2) and str(ad_en_2).strip()
+                    else ""
+                )
+                katli_tr_1 = katla(ad_tr_1)
+                katli_tr_2 = katla(ad_tr_2)
+
+                # Durum 0: Aynı etken madde (çift doz) kontrolü — DDInter ID olmasa bile yakalanır
+                ayni_ddinter = bool(id_1 and id_2 and id_1 == id_2)
+                farkli_ddinter = bool(id_1 and id_2 and id_1 != id_2)
+                jenerik_grup = any(k in ad_en_1_norm for k in JENERIK_GRUP_ANAHTARLARI) or any(
+                    k in katli_tr_1 for k in JENERIK_GRUP_ANAHTARLARI
+                )
+                ayni_ad_en = bool(
+                    not farkli_ddinter
+                    and not jenerik_grup
+                    and ad_en_1_norm
+                    and ad_en_1_norm == ad_en_2_norm
+                )
+                ayni_ad_tr = bool(
+                    not farkli_ddinter
+                    and not jenerik_grup
+                    and katli_tr_1
+                    and katli_tr_1 == katli_tr_2
+                )
+
+                if ayni_ddinter or ayni_ad_en or ayni_ad_tr:
+                    eslesme_notu = (
+                        "aynı DDInter kimliği"
+                        if ayni_ddinter
+                        else ("aynı İngilizce etken madde adı" if ayni_ad_en else "aynı etken madde adı")
+                    )
+                    sonuclar.append(
+                        {
+                            "urun_1": urun_info_1["urun_adi"],
+                            "urun_2": urun_info_2["urun_adi"],
+                            "etken_1": etken_str_1,
+                            "etken_2": etken_str_2,
+                            "atc_gruplari": f"{atc_1} + {atc_2}",
+                            "ddinter_id_1": id_1 or "-",
+                            "ddinter_id_2": id_2 or "-",
+                            "durum": "Aynı Etken Madde",
+                            "siddet": "-",
+                            "kaynak_dosyalar": "-",
+                            "aciklama": f"İki ürün aynı etken maddeyi ({eslesme_notu}) içermektedir; mükerrer kullanım (çift doz) riski açısından değerlendirilmelidir.",
+                        }
+                    )
+                    continue
+
                 # Durum 1: DDInter kimliği yoksa (Eşleşmemiş madde)
-                if not id_1 or not id_2 or pd.isna(id_1) or pd.isna(id_2):
+                if not id_1 or not id_2:
                     eksikler = []
-                    if not id_1 or pd.isna(id_1):
+                    if not id_1:
                         eksikler.append(f"{c1['bilesen_tr']} (DDInter ID yok)")
-                    if not id_2 or pd.isna(id_2):
+                    if not id_2:
                         eksikler.append(f"{c2['bilesen_tr']} (DDInter ID yok)")
 
                     sonuclar.append(
@@ -418,8 +581,8 @@ class EtkilesimMotoru:
                             "etken_1": etken_str_1,
                             "etken_2": etken_str_2,
                             "atc_gruplari": f"{atc_1} + {atc_2}",
-                            "ddinter_id_1": str(id_1) if pd.notna(id_1) else "-",
-                            "ddinter_id_2": str(id_2) if pd.notna(id_2) else "-",
+                            "ddinter_id_1": id_1 or "-",
+                            "ddinter_id_2": id_2 or "-",
                             "durum": "DDInter'da Yok",
                             "siddet": "-",
                             "kaynak_dosyalar": "-",
@@ -428,11 +591,22 @@ class EtkilesimMotoru:
                     )
                     continue
 
-                # Durum 2: İki ID de mevcut, etkileşim tablosunu sorgula
-                cift_key = (min(str(id_1), str(id_2)), max(str(id_1), str(id_2)))
+                # Durum 2: İki ID de mevcut, etkileşim tablosunu sayısal ID anahtarıyla sorgula
+                cift_key = cift_anahtari(id_1, id_2)
 
                 if cift_key in self._etkilesim_dict:
                     etk = self._etkilesim_dict[cift_key]
+                    siddet_degeri = etk["siddet"]
+                    if siddet_degeri == "Unknown":
+                        aciklama_etk = (
+                            "DDInter veritabanında 'Şiddeti belirtilmemiş etkileşim' (Unknown) "
+                            f"tespit edildi (Kaynak: Dosya {etk['kaynak_dosyalar']})."
+                        )
+                    else:
+                        aciklama_etk = (
+                            f"DDInter veritabanında {siddet_degeri} seviyesinde etkileşim tespit edildi "
+                            f"(Kaynak: Dosya {etk['kaynak_dosyalar']})."
+                        )
                     sonuclar.append(
                         {
                             "urun_1": urun_info_1["urun_adi"],
@@ -440,12 +614,12 @@ class EtkilesimMotoru:
                             "etken_1": etken_str_1,
                             "etken_2": etken_str_2,
                             "atc_gruplari": f"{atc_1} + {atc_2}",
-                            "ddinter_id_1": str(id_1),
-                            "ddinter_id_2": str(id_2),
+                            "ddinter_id_1": id_1,
+                            "ddinter_id_2": id_2,
                             "durum": "Etkileşim Var",
-                            "siddet": etk["siddet"],
+                            "siddet": siddet_degeri,
                             "kaynak_dosyalar": etk["kaynak_dosyalar"],
-                            "aciklama": f"DDInter veritabanında {etk['siddet']} seviyesinde etkileşim tespit edildi (Kaynak: Dosya {etk['kaynak_dosyalar']}).",
+                            "aciklama": aciklama_etk,
                         }
                     )
                 else:
@@ -459,8 +633,8 @@ class EtkilesimMotoru:
                     else:
                         durum_str = "Kayıt bulunamadı"
                         aciklama_str = (
-                            "DDInter indirme dosyalarında bu çift için kayıt bulunamadı; "
-                            "bu, etkileşim olmadığı anlamına gelmez (DDInter kullanım koşulları)."
+                            "Bu çift için kayıt bulunamadı. Bu, etkileşim olmadığı anlamına gelmez "
+                            "(DDInter kullanım koşulları)."
                         )
 
                     sonuclar.append(
@@ -470,8 +644,8 @@ class EtkilesimMotoru:
                             "etken_1": etken_str_1,
                             "etken_2": etken_str_2,
                             "atc_gruplari": f"{atc_1} + {atc_2}",
-                            "ddinter_id_1": str(id_1),
-                            "ddinter_id_2": str(id_2),
+                            "ddinter_id_1": id_1,
+                            "ddinter_id_2": id_2,
                             "durum": durum_str,
                             "siddet": "-",
                             "kaynak_dosyalar": "-",
@@ -504,6 +678,7 @@ def etkilesim_kontrol(urun_listesi: list[str]) -> pd.DataFrame:
                 "urun_2",
                 "etken_1",
                 "etken_2",
+                "atc_gruplari",
                 "ddinter_id_1",
                 "ddinter_id_2",
                 "durum",
@@ -519,7 +694,11 @@ def etkilesim_kontrol(urun_listesi: list[str]) -> pd.DataFrame:
         info = motor.urun_bul(u)
         urun_bilgileri.append(info)
         if info["bulundu"]:
-            print(f"🔍 [Arama: '{u}'] -> {info['aday_sayisi']} aday arasından seçildi: '{info['urun_adi']}' (Barkod: {info['barkod']})")
+            kapsam_notu = " [KAPSAM DIŞI]" if info.get("kapsam_disi") else ""
+            print(
+                f"🔍 [Arama: '{u}'] -> {info['aday_sayisi']} aday arasından seçildi: "
+                f"'{info['urun_adi']}' (Barkod: {info['barkod']}){kapsam_notu}"
+            )
         else:
             print(f"⚠️ [Arama: '{u}'] -> TİTCK ruhsatlı listesinde bulunamadı (0 aday).")
 
@@ -531,37 +710,133 @@ def etkilesim_kontrol(urun_listesi: list[str]) -> pd.DataFrame:
     return pd.DataFrame(tum_sonuclar)
 
 
+def sonuclari_yazdir(df: pd.DataFrame):
+    """
+    Etkileşim sonuçlarını terminalde sağa kayan karmaşık tablo yerine
+    PDF sabit renk ve gösterim kurallarına uyumlu klinik kartlar olarak yazdırır.
+    (Major: Kırmızı, Moderate: Turuncu, Minor: Yeşil, Unknown: Gri / Şiddeti belirtilmemiş etkileşim)
+    """
+    if df.empty:
+        print("Sonuç bulunamadı.")
+        return
+
+    n_toplam = len(df)
+    n_major = len(df[df["siddet"] == "Major"])
+    n_mod = len(df[df["siddet"] == "Moderate"])
+    n_minor = len(df[df["siddet"] == "Minor"])
+    n_unk = len(df[df["siddet"] == "Unknown"])
+    n_bekleyen = len(df[df["durum"] == "Bileşen doğrulaması bekleniyor"])
+    n_kapsam_disi = len(df[df["durum"] == "Kapsam Dışı Ürün"])
+    n_ayni = len(df[df["durum"] == "Aynı Etken Madde"])
+    n_eksik_grup = len(df[df["durum"] == "Eksik Grup (Olası Kayıp)"])
+    n_ddinter_yok = len(df[df["durum"] == "DDInter'da Yok"])
+    n_urun_yok = len(df[df["durum"] == "Ürün Bulunamadı"])
+
+    ozet_parcalar = []
+    if n_major:
+        ozet_parcalar.append(f"🔴 {n_major} Major")
+    if n_mod:
+        ozet_parcalar.append(f"🟠 {n_mod} Moderate")
+    if n_minor:
+        ozet_parcalar.append(f"🟢 {n_minor} Minor")
+    if n_unk:
+        ozet_parcalar.append(f"⚪ {n_unk} Şiddeti Belirtilmemiş")
+    if n_bekleyen:
+        ozet_parcalar.append(f"⏳ {n_bekleyen} KÜB Bekleyen")
+    if n_kapsam_disi:
+        ozet_parcalar.append(f"🚫 {n_kapsam_disi} Kapsam Dışı")
+    if n_ayni:
+        ozet_parcalar.append(f"ℹ️ {n_ayni} Aynı Etken")
+    if n_eksik_grup:
+        ozet_parcalar.append(f"⚠️ {n_eksik_grup} Eksik Grup")
+    if n_ddinter_yok:
+        ozet_parcalar.append(f"🔍 {n_ddinter_yok} DDInter'da Yok")
+    if n_urun_yok:
+        ozet_parcalar.append(f"❌ {n_urun_yok} Ürün Bulunamadı")
+
+    print(
+        f"\n📊 ÖZET ({n_toplam} İkili Kontrol):",
+        " | ".join(ozet_parcalar)
+        if ozet_parcalar
+        else "Kayıtlı etkileşim bulunamadı (bu, etkileşim olmadığı anlamına gelmez).",
+    )
+    print("-" * 80)
+
+    for sira, (_, r) in enumerate(df.iterrows(), start=1):
+        siddet = str(r.get("siddet", "-"))
+        durum = str(r.get("durum", "-"))
+
+        if siddet == "Major":
+            rozet = "🔴 MAJOR ETKİLEŞİM"
+        elif siddet == "Moderate":
+            rozet = "🟠 MODERATE ETKİLEŞİM"
+        elif siddet == "Minor":
+            rozet = "🟢 MINOR ETKİLEŞİM"
+        elif siddet == "Unknown":
+            rozet = "⚪ ŞİDDETİ BELİRTİLMEMİŞ ETKİLEŞİM"
+        elif durum == "Bileşen doğrulaması bekleniyor":
+            rozet = "⏳ KÜB BELGESİ BEKLENİYOR"
+        elif durum == "Kapsam Dışı Ürün":
+            rozet = "🚫 KAPSAM DIŞI ÜRÜN (KURAL 4)"
+        elif durum == "Aynı Etken Madde":
+            rozet = "ℹ️ AYNI ETKEN MADDE"
+        elif durum == "Kayıt bulunamadı":
+            rozet = "➖ KAYIT BULUNAMADI (Etkileşim Yok Demek Değildir)"
+        elif durum == "Ürün Bulunamadı":
+            rozet = "❌ ÜRÜN BULUNAMADI"
+        elif durum == "DDInter'da Yok":
+            rozet = "🔍 DDINTER'DA YOK"
+        elif durum == "Eksik Grup (Olası Kayıp)":
+            rozet = "⚠️ EKSİK GRUP (DDINTER VERİSİ YOK)"
+        else:
+            rozet = f"⚪ {durum}"
+
+        u1 = r.get("urun_1", "-")
+        u2 = r.get("urun_2", "-")
+        e1 = r.get("etken_1", "-")
+        e2 = r.get("etken_2", "-")
+        id1 = r.get("ddinter_id_1", "-")
+        id2 = r.get("ddinter_id_2", "-")
+        aciklama = r.get("aciklama", "-")
+
+        print(f"┌─ [{sira:02d}] {u1}  ⚡  {u2}")
+        print(f"│    Etkenler : {e1} ({id1})  +  {e2} ({id2})")
+        print(f"│    Durum    : {rozet}")
+        print(f"└─   Açıklama : {aciklama}\n")
+
+
 if __name__ == "__main__":
     pd.set_option("display.max_columns", None)
     pd.set_option("display.width", 1000)
+    pd.set_option("display.max_colwidth", None)
 
     print("\n" + "=" * 80)
     print("SENARYO 1: Standart Referans Senaryo (Arveles, Coumadin, Klacid)")
     print("Not: Coumadin TİTCK ruhsatlı listesinde pasif olduğundan bulunamaz.")
     print("=" * 80)
     df1 = etkilesim_kontrol(["Arveles", "Coumadin", "Klacid"])
-    print(df1[["urun_1", "urun_2", "etken_1", "etken_2", "ddinter_id_1", "ddinter_id_2", "durum", "siddet", "aciklama"]])
+    sonuclari_yazdir(df1)
 
     print("\n" + "=" * 80)
     print("SENARYO 1B: Ruhsatlı Varfarin ile Referans Senaryo (Arveles, Warfmadin, Klacid)")
     print("=" * 80)
     df1b = etkilesim_kontrol(["Arveles", "Warfmadin", "Klacid"])
-    print(df1b[["urun_1", "urun_2", "etken_1", "etken_2", "ddinter_id_1", "ddinter_id_2", "durum", "siddet", "aciklama"]])
+    sonuclari_yazdir(df1b)
 
     print("\n" + "=" * 80)
     print("SENARYO 2: Kombine Ürün Senaryosu (Augmentin, Klacid, Aspirin)")
     print("=" * 80)
     df2 = etkilesim_kontrol(["Augmentin", "Klacid", "Aspirin"])
-    print(df2[["urun_1", "urun_2", "etken_1", "etken_2", "ddinter_id_1", "ddinter_id_2", "durum", "siddet", "aciklama"]])
+    sonuclari_yazdir(df2)
 
     print("\n" + "=" * 80)
     print("SENARYO 3: Kayıp / Eksik Ürün Senaryosu (Arveles, Parol, Cordarone)")
     print("=" * 80)
     df3 = etkilesim_kontrol(["Arveles", "Parol", "Cordarone"])
-    print(df3[["urun_1", "urun_2", "etken_1", "etken_2", "ddinter_id_1", "ddinter_id_2", "durum", "siddet", "aciklama"]])
+    sonuclari_yazdir(df3)
 
     print("\n" + "=" * 80)
     print("SENARYO 4: Yol D Doğrulama ve Belge Bekleyen Ürün Senaryosu (BEDOXINAL, BENORAL, POLIVIT C, Warfmadin)")
     print("=" * 80)
     df4 = etkilesim_kontrol(["BEDOXINAL", "BENORAL", "POLIVIT C", "Warfmadin"])
-    print(df4[["urun_1", "urun_2", "etken_1", "etken_2", "ddinter_id_1", "ddinter_id_2", "durum", "siddet", "aciklama"]])
+    sonuclari_yazdir(df4)
