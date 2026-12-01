@@ -20,12 +20,12 @@
 | Kod | Grafik Konusu | Sunumdaki Ana Mesaj | Doğrulama Hücresi |
 |:---:|:---|:---|:---:|
 | **E05** | [En Sık 30 Etken Madde](#1-grafik-e05-en-sık-kullanılan-30-etken-madde-ve-ddinter-durumu) | En yaygın 30 molekülün 26'sı (%86,7) DDInter'da tanımlı; Yol C elektrolitleri bağladı | (NB06 Hücre [4]) |
-| **E08** | [Eşleşme Yolları (Yol A, B, C, D)](#2-grafik-e08-eşleşme-yolları-ve-kapsama-dağılımı) | Yol A tek başına Türkiye'deki tekil etken maddelerin %62,12'sini çözdü | (NB06 Hücre [5]) |
+| **E08** | [Eşleşme Yolları (Yol A, B, C, D)](#2-grafik-e08-eşleşme-yolları-ve-kapsama-dağılımı) | Yol A %62,12 bileşeni (21.067 ürün), Yol D 24 bileşenle 1.454 ürünü (%6,11) çözdü | [NB06 E08](../notebooks/06_eda_ddinter.ipynb#L1169) |
 | **E09** | [14 ATC Grubunda DDInter Kapsamı](#3-grafik-e09-14-atc-ana-grubunda-ddinter-kapsama-oranı-ve-eksik-gruplar-en-önemli-grafik) | Kanser (%84,9) ve Sinir (%71,8) çok yüksek; eksik 6 grup turuncu çizgili | (NB06 Hücre [6]) |
-| **E10** | [Kullanıcı Arama Kapsam Hunisi](#4-grafik-e10-kullanıcı-arama-ve-entegrasyon-kapsam-hunisi) | 15.194 üründe (%67,62) tüm bileşenler DDInter kimliğiyle eşleşti | [NB06 E10](../notebooks/06_eda_ddinter.ipynb#L1465) |
+| **E10** | [Kullanıcı Arama Kapsam Hunisi](#4-grafik-e10-kullanıcı-arama-ve-entegrasyon-kapsam-hunisi) | 18.080 üründe (%80,47) en az bir, 16.855 üründe (%75,01) tüm bileşenler DDInter kimliğiyle eşleşti | [NB06 E10](../notebooks/06_eda_ddinter.ipynb#L1438) |
 | **D01** | [DDInter Şiddet Dağılımı (Kural 9)](#5-grafik-d01-ddinter-şiddet-dağılımı-ham-vs-kural-9) | 62.148 mükerrer çift elendi; 160.235 net çiftte sıfır çelişki sağlandı | (NB04 Hücre [5] ve [6], NB06 Hücre [8]) |
 | **D02** | [Kaynak Dosya Bazında Şiddet Dağılımı](#6-grafik-d02-kaynak-dosyalara-göre-tekrarsız-çift-ve-şiddet-dağılımı) | En büyük hacim L (Kanser) ve A (Sindirim); en yüksek Major risk L'de (%24,3) | (NB06 Hücre [9]) |
-| **D03** | [İlaç Başına Eş Sayısı (Derece Dağılımı)](#7-grafik-d03-ilaç-başına-farklı-eş-sayısı-dağılımı-derece-analizi) | Sağa çarpık dağılım: Ortalama 165,28 eş, medyan 125,0 eş, zirve 910 eş | (NB04 Hücre [6], NB06 Hücre [10]) |
+| **D03** | [İlaç Başına Eş Sayısı (Derece Dağılımı)](#7-grafik-d03-ilaç-başına-farklı-eş-sayısı-dağılımı-derece-analizi) | Ortalama 165,28, medyan 125,0, zirve 910 (Dexamethasone), min 1 (61 ilaç) | [NB06 D03](../notebooks/06_eda_ddinter.ipynb#L1949) |
 | **D04** | [En Çok Etkileşen İlk 20 İlaç](#8-grafik-d04-en-çok-etkileşen-ilk-20-ilaç-ve-şiddet-dağılımı) | 1. Dexamethasone (910), 2. Tacrolimus (866), 3. Warfarin (864) | (NB04 Hücre [6], NB06 Hücre [11]) |
 | **D05** | [14x14 ATC Çapraz Etkileşim Haritası](#9-grafik-d05-14x14-atc-ana-grupları-arası-çapraz-etkileşim-isı-haritası) | En yoğun risk L-L (6.822) ve L-N (4.880); 196 hücrenin tümü dolu | (NB06 Hücre [12]) |
 | **D06** | [Eksik ATC Dosyaları Kayıp Analizi](#10-grafik-d06-eksik-atc-gruplarından-kaynaklanan-veri-kayıp-analizi) | Olası 1.007.490 çiftin %77,29'u kontrol edilebilir; %22,71 kör nokta | (NB04 Hücre [9], NB06 Hücre [13]) |
@@ -166,32 +166,32 @@ Bu çalışma, Türkiye ilaç pazarında ruhsatlı tüm tıbbi ürünlerin etken
 
 ### 2. Grafik E08: Eşleşme Yolları ve Kapsama Dağılımı
 
-#### Tablo 10. Eşleme yollarına göre yerel sayım
+![Grafik E08](../figs/E08_esleme_yollari.png)
 
-#### Tablo 10: Eşleşme Yolları İki Panelli Kapsama Mutabakatı (NB03 Hücre [15] ve [16], NB06 Hücre [5])
+#### Tablo 10: Eşleşme Yolları İki Panelli Kapsama Mutabakatı
+
+Kaynak: [Notebook 06, E08 hesaplama hücresi (Hücre 10)](../notebooks/06_eda_ddinter.ipynb#L1169) ve `03_kopru_ddinter.ipynb` (Hücre [15]–[16]). 6 eşleşme yolunun (`A, B, C, D, SKRS, eslesmedi`) bileşen toplamı `assert sum(bilesen_sayilari) == len(df_em)` ile tam **3.065 (%100,0)** olarak doğrulanmıştır.
 
 | Eşleşme Yolu | Tekil Bileşen Sayısı | Bileşen Payı (%) | Tekil İlaç Sayısı (Grafik E08 Sağ Panel) | Tekil İlaç Payı (%) | Ürün-Etken Satır Hacmi | DDInter Eşleşen | Doğrulama Hücresi |
 |:---|---:|---:|---:|---:|---:|---:|:---:|
-| **Yol A (Tek Bileşenli ATC)** | 1,904 | %62.12 | 21,067 | %88.51 | 23,432 | 1,234 | (NB03 Hücre [15], NB06 Hücre [5]) |
-| **Yol B (Kombine Bölme & RapidFuzz)** | 68 | %2.22 | 344 | %1.45 | 422 | 37 | (NB03 Hücre [15], NB06 Hücre [5]) |
-| **Yol C (Kural Tabanlı - tr_en_kurallar)** | 92 | %3.00 | 1,384 | %5.81 | 1,817 | 92 | (NB03 Hücre [15], NB06 Hücre [5]) |
-| **Yol D (Kişi C - Uzman Manuel İnceleme)** | 24 | %0.78 | 1,454 | %6.11 | 1,456 | 24 | (NB03 Hücre [14] ve [15]) |
-| **SKRS (Kural 5/6 Doğrudan)** | 90 | %2.94 | 682 | %2.87 | 686 | 32 | (NB03 Hücre [15], NB06 Hücre [5]) |
-| **Eşleşmedi (Kalan)** | 887 | %28.94 | 2,062 | %8.66 | 4,263 | 1 | (NB03 Hücre [15], NB06 Hücre [5]) |
-| **TOPLAM** | **3,065** | **%100.00** | **23,801\*** | **—** | **32,076\*\*** | **1,420** | (NB03 Hücre [15] ve [16]) |
+| **Yol A (Tek Bileşenli ATC)** | 1,904 | %62.12 | 21,067 | %88.51 | 23,432 | 1,234 | [NB06 E08](../notebooks/06_eda_ddinter.ipynb#L1169) |
+| **Yol B (Kombine Bölme & RapidFuzz)** | 68 | %2.22 | 344 | %1.45 | 422 | 37 | [NB06 E08](../notebooks/06_eda_ddinter.ipynb#L1169) |
+| **Yol C (Kural Tabanlı - tr_en_kurallar)** | 92 | %3.00 | 1,384 | %5.81 | 1,817 | 92 | [NB06 E08](../notebooks/06_eda_ddinter.ipynb#L1169) |
+| **Yol D (Kişi C - Uzman Manuel İnceleme)** | 24 | %0.78 | 1,454 | %6.11 | 1,456 | 24 | [NB06 E08](../notebooks/06_eda_ddinter.ipynb#L1169) |
+| **SKRS (Kural 5/6 Doğrudan)** | 90 | %2.94 | 682 | %2.87 | 686 | 32 | [NB06 E08](../notebooks/06_eda_ddinter.ipynb#L1169) |
+| **Eşleşmedi (Kalan)** | 887 | %28.94 | 2,062 | %8.66 | 4,263 | 1 | [NB06 E08](../notebooks/06_eda_ddinter.ipynb#L1169) |
+| **TOPLAM** | **3,065** | **%100.00** | **23,801\*** | **—** | **32,076\*\*** | **1,420** | [NB06 E08](../notebooks/06_eda_ddinter.ipynb#L1169) |
 
-*\*Not 1: Bir ilaç birden fazla etken madde içerebildiğinden (ör. amlodipin + valsartan), tekil ilaç sayıları toplamı 23.801'i aşar; yüzdeler 23.801 ruhsatlı ilaç portföyüne oranlanmıştır.*
+*\*Not 1: Bir ilaç birden fazla etken madde içerebildiğinden (ör. amlodipin + valsartan), tekil ilaç sayıları toplamı 23.801'i aşar; yüzdeler `len(df_urun)` = 23.801 ruhsatlı ilaç portföyüne dinamik olarak oranlanmıştır.*
 *\*Not 2: Ürün-Etken Satır Hacmi, `urun_etken.csv` tablosundaki toplam 32.076 satır bazındaki kümülatif dağılımdır.*
 
-#### Tablo 11. Kapsam içi bileşenler
-
 ### 📌 Kod Ne İşe Yarıyor?
-- Eşleşme mimarisindeki 6 farklı yolu (`Yol A`, `Yol B`, `Yol C`, `Yol D`, `SKRS`, `Eşleşmedi`) iki boyutta inceler (NB06 Hücre [5]):
+- Eşleşme mimarisindeki 6 farklı yolu (`Yol A`, `Yol B`, `Yol C`, `Yol D`, `SKRS`, `Eşleşmedi`) iki boyutta inceler ([NB06 E08](../notebooks/06_eda_ddinter.ipynb#L1169)):
   - **Sol Panel:** Her yolun kapsadığı benzersiz etken madde (bileşen) sayısını ve oranını hesaplar.
   - **Sağ Panel:** Bu bileşenleri içeren Türkiye ruhsatlı ilaç (ürün) sayısını ve portföy payını hesaplar.
 
 ### 💡 Çıktıdan Ne Anlamam Lazım?
-- **Ne Görüyorsun?:** Bileşen bazında eşleşmenin **%62,12'si (1.904 / 3.065)** doğrudan Yol A (Tekli ATC) üzerinden çözülürken (NB03 Hücre [16], NB06 Hücre [5]), ürün hacminde Yol A'nın kapsadığı hacim **23.432'ye (%73,05)** ulaşmaktadır. Kişi C'nin eklediği 24 adet Yol D bileşeni ise (NB03 Hücre [14]) **1.456 ürünlük** yüksek bir klinik hacmi doğrudan DDInter'a bağlamıştır.
+- **Ne Görüyorsun?:** Bileşen bazında eşleşmenin **%62,12'si (1.904 / 3.065)** doğrudan Yol A (Tekli ATC) üzerinden çözülürken ([NB06 E08](../notebooks/06_eda_ddinter.ipynb#L1169)), tekil ürün bazında Yol A **21.067 ilacı (%88,51)** kapsamaktadır. Yalnızca 24 bileşenden oluşan **Yol D** ise **1.454 tekil ilacı (%6,11; 1.456 ürün-etken satırı)** doğrudan DDInter'a bağlayarak Yol C (`1.384`) ve SKRS'yi (`682`) geride bırakmıştır.
 - **En Önemli Sayı:** Eşleşmeyen 887 bileşen (%28,94 - NB03 Hücre [16]) bulunmasına rağmen, bu bileşenlerin büyük kısmı düşük hacimli veya tekil kayıtlardır; portföyün ezici çoğunluğu Yol A, C ve D köprüleriyle çözülmüştür.
 
 ---
@@ -236,16 +236,16 @@ Bu çalışma, Türkiye ilaç pazarında ruhsatlı tüm tıbbi ürünlerin etken
 
 #### Tablo 12. Yerel veride barkod düzeyinde eşleşme
 
-Kaynak [Notebook 06, E10 hesaplama hücresi (`In [18]`)](../notebooks/06_eda_ddinter.ipynb#L1465). Hesap, yerel `ddi-veri/interim` klasöründeki `urun.csv`, `urun_etken.csv` ve `etken_madde.csv` dosyalarıyla yeniden üretildi. Payda, bileşen kaydı bulunan kapsam içi ruhsatlı ürünlerin benzersiz barkod sayısıdır.
+Kaynak: [Notebook 06, E10 hesaplama hücresi (Hücre 14)](../notebooks/06_eda_ddinter.ipynb#L1438). Hesap, yerel `data/interim/` klasöründeki güncel `urun.csv`, `urun_etken.csv` ve `etken_madde.csv` (Yol A/B/C/D, SKRS ve PubChem sonrası) dosyaları üzerinden dinamik olarak üretildi. Payda, `urun.csv`'de `kaynak='Ruhsatlı'` ve `kapsam_disi=0` olan geçerli (boş olmayan) benzersiz barkod sayısıdır (`22.469`; `urun_etken.csv`'de karşılığı olmayan 52 ayrıştırılamamış ürün paydadan düşürülmemiştir).
 
 | Ölçüt | Ürün sayısı | Payda içindeki oran |
 |:---|---:|---:|
-| Kapsam içi, bileşen kaydı bulunan ruhsatlı ürünler | 22.469 | %100,00 |
-| Tüm bileşenleri İngilizce adlı | 20.035 | %89,17 |
-| En az bir bileşeni DDInter kimliğiyle eşleşen | 17.187 | %76,49 |
-| Tüm bileşenleri DDInter kimliğiyle eşleşen | 15.194 | %67,62 |
+| Kapsam içi, geçerli barkodlu ruhsatlı ürünler | 22.469 | %100,00 |
+| Tüm bileşenleri İngilizce adlı | 20.777 | %92,47 |
+| En az bir bileşeni DDInter kimliğiyle eşleşen | 18.080 | %80,47 |
+| Tüm bileşenleri DDInter kimliğiyle eşleşen | 16.855 | %75,01 |
 
-[Güncel E10 grafiği](../figs/E10_kapsam_hunisi.png)
+![Grafik E10](../figs/E10_kapsam_hunisi.png)
 
 ---
 
@@ -345,16 +345,18 @@ Kaynak [Notebook 06, E10 hesaplama hücresi (`In [18]`)](../notebooks/06_eda_ddi
 
 ![Grafik D03](../figs/D03_es_sayisi_dagilimi.png)
 
-#### Tablo 18: DDInter Ağ Derece Dağılım Metrikleri (NB04 Hücre [6], NB06 Hücre [10])
+#### Tablo 18: DDInter Ağ Derece Dağılım Metrikleri
+
+Kaynak: [Notebook 06, D03 hesaplama hücresi (Hücre 20)](../notebooks/06_eda_ddinter.ipynb#L1949) ve `04_ddinter_birlestirme.ipynb` (Hücre [6]). Tüm değerler (`max_drug_name`, `n_deg1`, `mean_deg`, `median_deg`) doğrudan `etkilesim.csv` ve `ddinter_ilac.csv` üzerinden dinamik olarak hesaplanmıştır.
 
 | Metrik | Değer | Klinik / Ağ Anlamı | Doğrulama Hücresi |
 |:---|---:|:---|:---:|
-| **Toplam Tekil İlaç Sayısı** | 1,939 | En az 1 etkileşimli toplam molekül | (NB04 Hücre [4] ve [6], NB06 Hücre [10]) |
-| **Ortalama Derece (Eş Sayısı)** | 165.28 | İlaç başına ortalama etkileşen eş | (NB04 Hücre [6], NB06 Hücre [10]) |
-| **Medyan Derece** | 125.00 | Dağılım orta noktası (%50 dilim) | (NB04 Hücre [6], NB06 Hücre [10]) |
-| **Maksimum Derece** | 910 | Merkez hub molekül (Dexamethasone) | (NB04 Hücre [6], NB06 Hücre [10]) |
-| **Minimum Derece** | 1 | Tek eşli dar spektrumlu moleküller (61 ilaç) | (NB04 Hücre [6], NB06 Hücre [10]) |
-| **Az Etkileşen İlaç Sayısı (Derece < 10)** | 204 | Seyrek veri / cold-start riskli moleküller | (NB06 Hücre [10]) |
+| **Toplam Tekil İlaç Sayısı** | 1,939 | En az 1 etkileşimli toplam molekül | [NB06 D03](../notebooks/06_eda_ddinter.ipynb#L1949) |
+| **Ortalama Derece (Eş Sayısı)** | 165.28 | İlaç başına ortalama etkileşen eş | [NB06 D03](../notebooks/06_eda_ddinter.ipynb#L1949) |
+| **Medyan Derece** | 125.00 | Dağılım orta noktası (%50 dilim) | [NB06 D03](../notebooks/06_eda_ddinter.ipynb#L1949) |
+| **Maksimum Derece** | 910 | Merkez hub molekül (Dexamethasone — `DDInter513`) | [NB06 D03](../notebooks/06_eda_ddinter.ipynb#L1949) |
+| **Minimum Derece** | 1 | Tek eşli dar spektrumlu moleküller (61 ilaç) | [NB06 D03](../notebooks/06_eda_ddinter.ipynb#L1949) |
+| **Az Etkileşen İlaç Sayısı (Derece < 10)** | 204 | Seyrek veri / cold-start riskli moleküller | [NB06 D03](../notebooks/06_eda_ddinter.ipynb#L1949) |
 
 ---
 
