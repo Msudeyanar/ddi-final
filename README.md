@@ -19,3 +19,4 @@ flowchart TD
 
 
 
+![CSV ER Diyagramı](figs/csv_er_diyagrami.png)
