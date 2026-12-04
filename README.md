@@ -17,6 +17,9 @@ flowchart TD
 ```
 
 
-<img width="3000" height="2140" alt="csv_er_diyagrami" src="https://github.com/user-attachments/assets/cd63d46c-aae5-4983-9e64-80d0b7e221cf" />
+<img width="3000" height="1910" alt="basit_ornek_ve_esleme_yollari" src="https://github.com/user-attachments/assets/2bee45ad-b498-4654-bc44-25d1333e75d5" />
+<img width="3000" height="2140" alt="csv_er_diyagrami-1" src="https://github.com/user-attachments/assets/575119fe-74c0-4411-bc0d-677761162ce4" />
+<img width="3000" height="1814" alt="veri_akisi_diyagrami" src="https://github.com/user-attachments/assets/bf6ea825-58ea-4a2b-ad98-9f07fabad3bb" />
+
 
 
