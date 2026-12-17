@@ -20,7 +20,7 @@ kitlesini ve proje kapsamını tanımlamaktadır.
 
 ### Hedef Kitle: Hasta ve Hasta Yakınları
 
-Projenin tek hedef kitlesi Türkiye'de ilaç
+Projenin hedef kitlesi Türkiye'de ilaç
 kullanan hastalar ve hasta yakınlarıdır.
 
 ### Gerekçe
@@ -34,7 +34,7 @@ kullanan hastalar ve hasta yakınlarıdır.
   bilgisi beklenmeden ticari ilaç adı veya
   barkod ile sorgulama yapılmasını sağlamak.
 
-- Reçete fotoğrafı (OCR) üzerinden ilaçların
+- Reçete fotoğrafı (OCR), ilaç kutusu fotoğrafıyla ilaçların
   tanınmasını sağlamak.
 
 - Bilinen ilaç etkileşimlerini ve yapay zekâ
